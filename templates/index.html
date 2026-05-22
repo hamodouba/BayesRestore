@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>BayesRestore – Restauration d'Image Bayésienne</title>
+  <meta name="description" content="Outil de restauration d'image par estimation bayésienne — Gibbs MCMC, MMSE, MAP, Étude de sensibilité (Section 6)."/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"/>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"/>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="header">
+  <div class="header-inner">
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="8" fill="url(#lg)"/>
+          <path d="M8 16 Q12 8 16 16 Q20 24 24 16" stroke="white" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+          <circle cx="16" cy="16" r="3" fill="white" opacity=".9"/>
+          <defs><linearGradient id="lg" x1="0" y1="0" x2="32" y2="32">
+            <stop offset="0%" stop-color="#6366f1"/><stop offset="100%" stop-color="#8b5cf6"/>
+          </linearGradient></defs>
+        </svg>
+      </div>
+      <div><span class="logo-name">BayesRestore</span><span class="logo-tag">v2.0</span></div>
+    </div>
+    <nav class="header-pills">
+      <span class="pill pill-theory">§1–2 Modèle Bayésien</span>
+      <span class="pill pill-method">§4 Gibbs MCMC</span>
+      <span class="pill pill-model">§5 MMSE / MAP</span>
+      <span class="pill pill-sens">§6 Sensibilité</span>
+    </nav>
+  </div>
+</header>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-glow hero-glow-1"></div>
+  <div class="hero-glow hero-glow-2"></div>
+  <h1 class="hero-title">Restauration d'Image<br/><span class="gradient-text">par Apprentissage Bayésien</span></h1>
+  <p class="hero-sub">
+    Projet basé sur le cours MCMC — Modèle MRF gaussien, échantillonneur de Gibbs (§4),
+    estimateurs MMSE &amp; MAP (§5), étude de sensibilité (§6).
+  </p>
+  <div class="hero-formula-row">
+    <div class="hero-formula">
+      <span class="formula-tag">§2 Vraisemblance</span>
+      <code>x<sub>i</sub> = θ<sub>i</sub> + ε<sub>i</sub>,  ε ~ N(0, σ²<sub>x</sub>)</code>
+    </div>
+    <div class="hero-formula">
+      <span class="formula-tag">§5 MMSE</span>
+      <code>E[θ|x] ≈ (1/T) Σ θ<sup>(t)</sup></code>
+    </div>
+    <div class="hero-formula">
+      <span class="formula-tag">§3 A priori MRF</span>
+      <code>Energy = (1/n) Σ E<sub>i</sub>(x<sub>i</sub> − σ<sub>i</sub>²)</code>
+    </div>
+  </div>
+</section>
+
+<!-- MAIN -->
+<main class="container">
+  <div class="grid-layout">
+
+    <!-- LEFT: upload + params -->
+    <section class="card panel-left">
+
+      <div class="section-label"><span class="dot dot-blue"></span>Image d'entrée — Observation x</div>
+      <div id="dropzone" class="dropzone">
+        <input type="file" id="fileInput" accept="image/*" hidden/>
+        <div class="drop-icon">
+          <svg viewBox="0 0 48 48" fill="none">
+            <circle cx="24" cy="24" r="22" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <path d="M24 14v14M17 20l7-7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M14 34h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <p class="drop-title">Glissez une image ici</p>
+        <p class="drop-sub">ou <span class="link-text" id="browseBtn">cliquez pour parcourir</span></p>
+        <p class="drop-hint">PNG, JPG, JPEG, WEBP · max 16 Mo · redimensionnée à 256×256 max</p>
+      </div>
+      <div id="previewWrap" class="preview-wrap hidden">
+        <img id="previewImg" class="preview-img" alt="Aperçu"/>
+        <div class="preview-meta" id="previewMeta"></div>
+        <button class="btn-ghost btn-sm" id="clearBtn">✕ Changer</button>
+      </div>
+
+      <!-- PARAMS -->
+      <div class="section-label mt-sm"><span class="dot dot-purple"></span>§2–3 Hyperparamètres du modèle</div>
+      <div class="params-grid">
+
+        <div class="param-item">
+          <div class="param-header">
+            <label for="sigma_n">σ<sub>x</sub> — Bruit d'observation §2</label>
+            <span class="param-val" id="sigma_n_val">0.20</span>
+          </div>
+          <input type="range" id="sigma_n" min="0.01" max="0.5" step="0.01" value="0.20" class="slider slider-blue"/>
+          <p class="param-desc">Écart-type du bruit gaussien dans <em>x = θ + ε, ε~N(0,σ²ₓ)</em>.</p>
+        </div>
+
+        <div class="param-item">
+          <div class="param-header">
+            <label for="sigma_p">σ<sub>p</sub> — A priori MRF §3</label>
+            <span class="param-val" id="sigma_p_val">0.10</span>
+          </div>
+          <input type="range" id="sigma_p" min="0.01" max="0.5" step="0.01" value="0.10" class="slider slider-purple"/>
+          <p class="param-desc">Poids de l'a priori. Petit → fort lissage MRF (§6 : étude de sensibilité).</p>
+        </div>
+
+        <div class="param-item">
+          <div class="param-header">
+            <label for="iterations">Itérations MCMC §4</label>
+            <span class="param-val" id="iterations_val">50</span>
+          </div>
+          <input type="range" id="iterations" min="10" max="200" step="5" value="50" class="slider slider-cyan"/>
+          <p class="param-desc">Nombre de passes de l'échantillonneur de Gibbs.</p>
+        </div>
+
+        <div class="param-item">
+          <div class="param-header">
+            <label for="burn_in">Burn-in §5</label>
+            <span class="param-val" id="burn_in_val">10</span>
+          </div>
+          <input type="range" id="burn_in" min="1" max="100" step="1" value="10" class="slider slider-orange"/>
+          <p class="param-desc">Itérations ignorées avant d'accumuler les θ<sup>(t)</sup> pour E[θ|x].</p>
+        </div>
+      </div>
+
+      <!-- Options -->
+      <div class="options-box">
+        <div class="toggle-row">
+          <label class="toggle" for="addNoise">
+            <input type="checkbox" id="addNoise"/>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+          <div>
+            <span class="toggle-label">Ajouter du bruit synthétique</span>
+            <p class="toggle-desc">Simule x = θ + ε pour démonstration (§2).</p>
+          </div>
+        </div>
+        <div id="noiseRow" class="param-item hidden" style="margin-top:.75rem">
+          <div class="param-header">
+            <label for="noise_level">Niveau de bruit σ</label>
+            <span class="param-val" id="noise_level_val">0.15</span>
+          </div>
+          <input type="range" id="noise_level" min="0.01" max="0.5" step="0.01" value="0.15" class="slider slider-red"/>
+        </div>
+
+        <div class="toggle-row" style="margin-top:.85rem">
+          <label class="toggle" for="doSensitivity">
+            <input type="checkbox" id="doSensitivity"/>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+          <div>
+            <span class="toggle-label">Étude de sensibilité §6</span>
+            <p class="toggle-desc">Compare 4 valeurs de σ<sub>p</sub> (plus lent).</p>
+          </div>
+        </div>
+      </div>
+
+      <button id="runBtn" class="btn-primary" disabled>
+        <svg viewBox="0 0 20 20" fill="none" class="btn-icon">
+          <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M8 7l5 3-5 3V7z" fill="currentColor"/>
+        </svg>
+        Lancer la restauration bayésienne
+      </button>
+    </section>
+
+    <!-- RIGHT -->
+    <section class="panel-right">
+
+      <!-- Theory -->
+      <div class="card card-theory">
+        <div class="section-label"><span class="dot dot-cyan"></span>Fondements théoriques (cours)</div>
+        <div class="theory-grid">
+          <div class="theory-block">
+            <h3>§1 Modélisation</h3>
+            <code>θ<sub>v.a.</sub> : image propre<br/>x : observation dégradée</code>
+          </div>
+          <div class="theory-block">
+            <h3>§2 Vraisemblance</h3>
+            <code>f(x|θ) = Π N(x<sub>i</sub>; θ<sub>i</sub>, σ²<sub>x</sub>)</code>
+          </div>
+          <div class="theory-block">
+            <h3>§3 A priori MRF</h3>
+            <code>Energy = (1/n) Σ E<sub>i</sub>(x<sub>i</sub>−σ<sub>i</sub>²)</code>
+          </div>
+          <div class="theory-block">
+            <h3>§4 Gibbs (damier)</h3>
+            <code>θ<sub>i</sub><sup>(t)</sup> ~ N(μ<sub>post</sub>, σ²<sub>post</sub>)</code>
+          </div>
+          <div class="theory-block">
+            <h3>§5 MMSE</h3>
+            <code>E[θ|x] = (1/T) Σ θ<sup>(t)</sup></code>
+          </div>
+          <div class="theory-block">
+            <h3>§5 MAP</h3>
+            <code>θ̂ = argmax p(θ|x)</code>
+          </div>
+        </div>
+      </div>
+
+      <!-- Result -->
+      <div class="card card-result" id="resultCard">
+
+        <!-- Idle -->
+        <div id="idleState" class="idle-state">
+          <div class="idle-icon">
+            <svg viewBox="0 0 64 64" fill="none">
+              <rect x="4" y="4" width="56" height="56" rx="10" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <circle cx="22" cy="24" r="5" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M4 44l14-12 10 10 10-14 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <p class="idle-title">En attente d'une image</p>
+          <p class="idle-sub">Uploadez une image et lancez la restauration pour voir les résultats ici.</p>
+        </div>
+
+        <!-- Progress -->
+        <div id="progressState" class="progress-state hidden">
+          <div class="progress-header">
+            <div class="spinner"></div>
+            <span id="progressLabel">Initialisation…</span>
+          </div>
+          <div class="progress-bar-wrap">
+            <div class="progress-bar" id="progressBar"></div>
+          </div>
+          <p class="progress-sub" id="progressSub">Échantillonnage de Gibbs en cours…</p>
+        </div>
+
+        <!-- Results -->
+        <div id="resultState" class="result-state hidden">
+          <div class="result-tabs">
+            <button class="tab active" id="tab-compare"  onclick="setTab('compare')">Comparaison</button>
+            <button class="tab"        id="tab-mmse"     onclick="setTab('mmse')">MMSE §5</button>
+            <button class="tab"        id="tab-map"      onclick="setTab('map')">MAP §5</button>
+            <button class="tab"        id="tab-noisy"    onclick="setTab('noisy')">Bruitée</button>
+            <button class="tab hidden" id="tab-sens"     onclick="setTab('sens')">Sensibilité §6</button>
+          </div>
+
+          <!-- Compare -->
+          <div id="view-compare" class="compare-view">
+            <div class="img-panel">
+              <span class="img-label label-noisy">Observation x (bruitée)</span>
+              <img id="noisyImgCmp" class="result-img" alt="Bruitée"/>
+            </div>
+            <div class="img-arrow">→</div>
+            <div class="img-panel">
+              <span class="img-label label-mmse">MMSE E[θ|x]</span>
+              <img id="mmseImgCmp" class="result-img" alt="MMSE"/>
+            </div>
+            <div class="img-arrow">→</div>
+            <div class="img-panel">
+              <span class="img-label label-map">MAP θ̂</span>
+              <img id="mapImgCmp" class="result-img" alt="MAP"/>
+            </div>
+          </div>
+
+          <!-- MMSE single -->
+          <div id="view-mmse" class="single-view hidden">
+            <img id="mmseImgBig" class="result-img-big" alt="MMSE"/>
+          </div>
+
+          <!-- MAP single -->
+          <div id="view-map" class="single-view hidden">
+            <img id="mapImgBig" class="result-img-big" alt="MAP"/>
+          </div>
+
+          <!-- Noisy single -->
+          <div id="view-noisy" class="single-view hidden">
+            <img id="noisyImgBig" class="result-img-big" alt="Bruitée"/>
+          </div>
+
+          <!-- Sensitivity §6 -->
+          <div id="view-sens" class="sens-view hidden">
+            <p class="sens-title">§6 Étude de sensibilité — Poids de l'a priori σ<sub>p</sub></p>
+            <div class="sens-grid" id="sensGrid"></div>
+          </div>
+
+          <!-- Stats -->
+          <div class="stats-bar">
+            <div class="stat">
+              <span class="stat-label">PSNR MMSE</span>
+              <span class="stat-val" id="psnrMmse">—</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">PSNR MAP</span>
+              <span class="stat-val" id="psnrMap">—</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Itérations</span>
+              <span class="stat-val" id="iterVal">—</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">σ<sub>x</sub> / σ<sub>p</sub></span>
+              <span class="stat-val" id="sigmaVal">—</span>
+            </div>
+          </div>
+
+          <div class="download-row">
+            <button class="btn-download" id="dlMmse">↓ MMSE</button>
+            <button class="btn-download btn-download-map" id="dlMap">↓ MAP</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pipeline -->
+      <div class="card card-pipeline">
+        <div class="section-label"><span class="dot dot-orange"></span>Pipeline (cours §4–5)</div>
+        <div class="pipeline">
+          <div class="step">
+            <div class="step-num">§2</div>
+            <div class="step-body"><strong>Observation x = θ + ε</strong><span>Vraisemblance f(x|θ) = N(x;θ,σ²ₓ)</span></div>
+          </div>
+          <div class="step-arrow">↓</div>
+          <div class="step">
+            <div class="step-num">§3</div>
+            <div class="step-body"><strong>A priori MRF π(θ)</strong><span>Energy = (1/n) Σ Eᵢ(xᵢ − σᵢ²)</span></div>
+          </div>
+          <div class="step-arrow">↓</div>
+          <div class="step">
+            <div class="step-num">§4</div>
+            <div class="step-body"><strong>Gibbs — damier ↕↔</strong><span>θᵢ⁽ᵗ⁾ ~ N(μₚₒₛₜ, σ²ₚₒₛₜ) alternée</span></div>
+          </div>
+          <div class="step-arrow">↓</div>
+          <div class="step">
+            <div class="step-num">§5</div>
+            <div class="step-body"><strong>MMSE + MAP</strong><span>E[θ|x] = (1/T)Σθ⁽ᵗ⁾  ·  θ̂ = argmax p(θ|x)</span></div>
+          </div>
+          <div class="step-arrow">↓</div>
+          <div class="step">
+            <div class="step-num">§6</div>
+            <div class="step-body"><strong>Sensibilité σₚ</strong><span>Poids a priori vs données — 4 valeurs testées</span></div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </div>
+</main>
+
+<footer class="footer">
+  <p>BayesRestore · Projet <em>Restauration d'Image par Apprentissage Bayésien &amp; Algorithmes MCMC</em> · Soutenance 19 Mai 2026</p>
+</footer>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
